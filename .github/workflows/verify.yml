@@ -16,15 +16,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: aarch64-apple-darwin
-            os: macos-latest
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    steps:
+    steps: &check-steps
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
@@ -46,10 +46,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: aarch64-apple-darwin
-            os: macos-latest
-          - target: x86_64-apple-darwin
-            os: macos-latest
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-latest
           - target: x86_64-unknown-linux-gnu
@@ -58,9 +54,11 @@ jobs:
             os: ubuntu-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    steps:
+    steps: &build-steps
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
@@ -81,8 +79,8 @@ jobs:
         if: startsWith(matrix.os, 'ubuntu')
         run: |
           case ${{ matrix.target }} in
-            aarch64-unknown-linux-gnu) echo JEMALLOC_SYS_WITH_LG_PAGE=16 >> $GITHUB_ENV ;;
-            aarch64-unknown-linux-musl) echo CC=aarch64-linux-gnu-gcc >> $GITHUB_ENV; echo CC_x86_64-unknown-linux-musl=aarch64-linux-gnu-gcc >> $GITHUB_ENV; echo CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=aarch64-linux-gnu-gcc >> $GITHUB_ENV ; echo CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-Clink-self-contained=yes -Clinker=rust-lld" >> $GITHUB_ENV; echo JEMALLOC_SYS_WITH_LG_PAGE=16 >> $GITHUB_ENV ;;
+            aarch64-unknown-linux-gnu) echo JEMALLOC_SYS_WITH_LG_PAGE=16 >> "$GITHUB_ENV" ;;
+            aarch64-unknown-linux-musl) echo CC=aarch64-linux-gnu-gcc >> "$GITHUB_ENV"; echo CC_x86_64-unknown-linux-musl=aarch64-linux-gnu-gcc >> "$GITHUB_ENV"; echo CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=aarch64-linux-gnu-gcc >> "$GITHUB_ENV" ; echo CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-Clink-self-contained=yes -Clinker=rust-lld" >> "$GITHUB_ENV"; echo JEMALLOC_SYS_WITH_LG_PAGE=16 >> "$GITHUB_ENV" ;;
           esac
       - name: Set up Rust Target
         run: rustup target add ${{ matrix.target }}
@@ -101,3 +99,35 @@ jobs:
         run: |
           bad=$(echo "$NEEDS" | jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key)=\(.value.result)"')
           [ -z "$bad" ] || { echo "::error::$bad"; exit 1; }
+  # Verify leaves check-macos and build-macos out of its needs: GitHub cancels
+  # a macOS job it cannot place on a hosted runner, and that must not block a
+  # merge. A macOS failure shows on the pull request without stopping the
+  # merge. No job Verify needs may need one of these two, because Verify
+  # accepts a skipped job. release.yml builds on macOS as well, so a compile
+  # error only macOS shows still stops the release; the tests run on macOS
+  # only here.
+  check-macos:
+    name: Check ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps: *check-steps
+  build-macos:
+    name: Build ${{ matrix.target }}
+    needs: check-macos
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-latest
+          - target: x86_64-apple-darwin
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps: *build-steps
