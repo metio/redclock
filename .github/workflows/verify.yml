@@ -10,8 +10,11 @@ permissions:
   contents: read
 
 jobs:
+  # The cargo jobs Verify needs run once per change, in the merge queue. On a
+  # pull request they are skipped, which Verify accepts.
   check:
     name: Check ${{ matrix.target }}
+    if: github.event_name == 'merge_group'
     strategy:
       fail-fast: false
       matrix:
@@ -42,6 +45,7 @@ jobs:
   build:
     name: Build ${{ matrix.target }}
     needs: check
+    if: github.event_name == 'merge_group'
     strategy:
       fail-fast: false
       matrix:
